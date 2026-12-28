@@ -740,7 +740,11 @@
       "No wireless charging",
       "Only IPX4 splash resistance"
     ],
-    "upgradeViability": "4 Years OxygenOS Major Updates"
+    "upgradeViability": "4 Years OxygenOS Major Updates",
+    "priceInr": 139999,
+    "priceRetailer": "Amazon India",
+    "priceChecked": "Dec 2026",
+    "priceNote": "India launch MRP ₹1,39,999; often discounted during sales"
   },
   {
     "id": 20,
@@ -2720,7 +2724,11 @@
       "thermalTdp": "Ultra-Efficient Low TDP Acoustic Profile",
       "chassisConstruction": "Machined Aluminum Enclosure",
       "displayColor": "100% sRGB / Wide Gamut"
-    }
+    },
+    "priceInr": 165999,
+    "priceRetailer": "Flipkart",
+    "priceChecked": "Dec 2026",
+    "priceNote": "Snapdragon X Elite OLED 16GB/512GB India listing (keyboard sold separately)"
   },
   {
     "name": "Sony WF-1000XM5 True Wireless Earbuds",
