@@ -1,0 +1,44 @@
+name: TechSwipe 15-Day Multi-API Market Sync
+
+on:
+  schedule:
+    # Runs automatically on the 1st and 16th of each month (~every 15 days) at midnight UTC
+    - cron: '0 0 1,16 * *'
+  workflow_dispatch:
+    # Allows manual trigger at any time from GitHub Actions tab
+
+permissions:
+  contents: write
+
+jobs:
+  sync-market-catalog:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Run 15-Day Multi-API Aggregator & Categorizer
+        env:
+          BESTBUY_API_KEY: ${{ secrets.BESTBUY_API_KEY }}
+          RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
+          ICECAT_USERNAME: ${{ secrets.ICECAT_USERNAME }}
+        run: node scripts/sync-market-feed.js
+
+      - name: Commit and Push Updated Electronics Catalog
+        run: |
+          git config --global user.name "techswipe-bot"
+          git config --global user.email "bot@techswipe.ai"
+          git add electronicsData.json
+          if git diff-index --quiet HEAD --; then
+            echo "✨ No new market changes detected in this 15-day cycle."
+          else
+            git commit -m "chore(catalog): 15-day multi-API sync & auto-categorization"
+            git push origin HEAD
+            echo "🚀 Successfully synced and committed new electronics to catalog!"
+          fi
