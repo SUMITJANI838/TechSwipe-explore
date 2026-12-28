@@ -24,6 +24,138 @@ const LAST_SYNC_KEY = "techswipe_last_sync_timestamp";
 const SYNC_INTERVAL_DAYS = 15;
 const SYNC_INTERVAL_MS = SYNC_INTERVAL_DAYS * 24 * 60 * 60 * 1000;
 
+// Brightness / Theme Preference Constants
+const THEME_STORAGE_KEY = "techswipe_theme_pref";
+const THEME_OPTIONS = ["light", "dark", "system"];
+
+function readStoredThemePref() {
+  try {
+    const raw = localStorage.getItem(THEME_STORAGE_KEY);
+    if (THEME_OPTIONS.includes(raw)) return raw;
+  } catch (e) {}
+  return null;
+}
+
+function getSystemPrefersDark() {
+  return Boolean(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+}
+
+function resolveTheme(pref) {
+  if (pref === "light" || pref === "dark") return pref;
+  return getSystemPrefersDark() ? "dark" : "light";
+}
+
+function applyTheme(pref, persist = true) {
+  const safePref = THEME_OPTIONS.includes(pref) ? pref : "system";
+  state.themePref = safePref;
+  const resolved = resolveTheme(safePref);
+  if (document.documentElement && document.documentElement.setAttribute) {
+    document.documentElement.setAttribute("data-theme", resolved);
+  }
+  if (persist) {
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, safePref);
+    } catch (e) {}
+  }
+  document.querySelectorAll(".theme-btn").forEach((btn) => {
+    const isActive = btn.dataset.themePref === safePref;
+    btn.classList.toggle("active", isActive);
+    btn.setAttribute("aria-pressed", isActive ? "true" : "false");
+  });
+}
+
+function renderBrandLogo(className = "brand-logo-svg") {
+  return `
+    <svg class="${className}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="TechSwipe logo">
+      <rect width="64" height="64" rx="16" fill="#1F5C49"/>
+      <rect x="13" y="17" width="27" height="32" rx="6" transform="rotate(-11 26.5 33)" fill="#D7E6DF" fill-opacity="0.34" stroke="#E9F2EE" stroke-opacity="0.45" stroke-width="1.5"/>
+      <rect x="23" y="14" width="27" height="34" rx="6" transform="rotate(8 36.5 31)" fill="#F6F5F1"/>
+      <g transform="rotate(8 36.5 31)">
+        <rect x="28" y="20" width="17" height="12" rx="2.5" fill="#1F5C49" fill-opacity="0.14"/>
+        <path d="M32.5 26l2.5 2.5 5-5" fill="none" stroke="#1F5C49" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+        <rect x="28" y="36" width="11" height="2.4" rx="1.2" fill="#191917" fill-opacity="0.72"/>
+        <rect x="28" y="40.5" width="7" height="2.2" rx="1.1" fill="#191917" fill-opacity="0.32"/>
+        <circle cx="42.5" cy="40" r="2.6" fill="#BE4B2C"/>
+      </g>
+    </svg>
+  `;
+}
+
+function renderThemeIcon(kind) {
+  if (kind === "light") {
+    return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>`;
+  }
+  if (kind === "dark") {
+    return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`;
+  }
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>`;
+}
+
+function renderThemeSwitcher() {
+  const choices = [
+    { id: "light", label: "Light mode" },
+    { id: "dark", label: "Dark mode" },
+    { id: "system", label: "Use system default" }
+  ];
+  return `
+    <div class="theme-switcher" role="group" aria-label="Brightness preference">
+      ${choices.map((c) => `
+        <button type="button" class="theme-btn ${state.themePref === c.id ? "active" : ""}" data-theme-pref="${c.id}" title="${c.label}" aria-label="${c.label}" aria-pressed="${state.themePref === c.id}">
+          ${renderThemeIcon(c.id)}
+        </button>
+      `).join("")}
+    </div>
+  `;
+}
+
+function renderThemePromptModal() {
+  if (!state.showThemePrompt) return "";
+  const pending = state.pendingThemePref || state.themePref || "system";
+  return `
+    <div class="theme-prompt-overlay" id="theme-prompt-overlay" role="dialog" aria-modal="true" aria-labelledby="theme-prompt-title">
+      <div class="theme-prompt-card">
+        <div class="theme-prompt-head">
+          ${renderBrandLogo("brand-logo-svg")}
+          <div>
+            <h2 id="theme-prompt-title">Choose your brightness preference</h2>
+            <p>Pick how TechSwipe should look. You can switch anytime from the top bar.</p>
+          </div>
+        </div>
+        <div class="theme-choice-grid" role="radiogroup" aria-label="Appearance options">
+          <button type="button" class="theme-choice ${pending === "light" ? "selected" : ""}" data-theme-choice="light" role="radio" aria-checked="${pending === "light"}">
+            <div class="theme-swatch light-swatch"><i></i><b></b></div>
+            <span class="theme-choice-title">Light Mode</span>
+            <span class="theme-choice-desc">Warm paper stone &amp; graphite ink for daytime reading.</span>
+          </button>
+          <button type="button" class="theme-choice ${pending === "dark" ? "selected" : ""}" data-theme-choice="dark" role="radio" aria-checked="${pending === "dark"}">
+            <div class="theme-swatch dark-swatch"><i></i><b></b></div>
+            <span class="theme-choice-title">Dark Mode</span>
+            <span class="theme-choice-desc">Muted charcoal &amp; sage accents that stay easy on eyes.</span>
+          </button>
+          <button type="button" class="theme-choice ${pending === "system" ? "selected" : ""}" data-theme-choice="system" role="radio" aria-checked="${pending === "system"}">
+            <div class="theme-swatch system-swatch"><i></i><b></b></div>
+            <span class="theme-choice-title">System Default</span>
+            <span class="theme-choice-desc">Follows your device appearance automatically.</span>
+          </button>
+        </div>
+        <div class="theme-prompt-footer">
+          <span>Saved locally in your browser.</span>
+          <button type="button" class="primary-btn" id="theme-confirm-btn">Apply &amp; Continue</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// Rig Roast Presets
+const ROAST_PRESETS = [
+  { id: "college2016", label: "2016 College Laptop", specs: "8GB DDR3 RAM, Intel Core i3-6100U, 256GB HDD, cracked hinge, fan sounds like a jet engine, 2hr battery" },
+  { id: "gtx1050", label: "Dusty GTX 1050 Rig", specs: "8GB RAM, Intel Core i5-7400, GTX 1050 2GB, 1TB HDD, runs hot and stutters in modern games" },
+  { id: "intelAir", label: "2019 Intel MacBook Air", specs: "8GB RAM, Intel Core i5 dual-core, 128GB SSD, Intel UHD 617, throttles on video calls, loud fans" },
+  { id: "chromebook", label: "Budget Office Tower", specs: "4GB RAM, Intel Celeron N4020, 128GB eMMC, integrated graphics, lags with 5 browser tabs" },
+  { id: "midrange", label: "Solid Mid-Range PC", specs: "16GB DDR4 RAM, Ryzen 5 5600, RTX 3060, 1TB NVMe SSD, quiet dual fans" }
+];
+
 // COMPLETE ORIGINAL FLAWLESS ENGINEERING BRANCH PROFILE CURRICULUM ARCHITECTURE MAP
 const branchProfiles = {
   CSE: {
@@ -584,6 +716,7 @@ function showSyncToast(message) {
 }
 
 // Global State
+const initialThemePref = readStoredThemePref();
 const state = {
   laptops: [],
   activeTab: TABS[0],
@@ -593,12 +726,17 @@ const state = {
   page: 1,
   branch: "CSE",
   purpose: "Coding + College",
-  roastInput: "8GB RAM, i3, 256GB SSD, cracked hinge, sounds like a jet",
+  roastInput: "8GB RAM, i3-6100U, 256GB HDD, cracked hinge, sounds like a jet",
+  roastTone: "brutal",
+  roastReport: null,
   roast: "",
   matchIndex: 0,
   savedMatches: [],
   drawerOpen: true,
   showSplash: true,
+  showThemePrompt: initialThemePref === null,
+  themePref: initialThemePref || "system",
+  pendingThemePref: initialThemePref || "system",
   cardFlipped: false,
   showMonthlyCost: false,
   phoneSync: "All",
@@ -868,15 +1006,20 @@ function updateResultsOnly() {
   if (state.page > totalPages) state.page = totalPages;
   const visible = matches.slice((state.page - 1) * PAGE_SIZE, state.page * PAGE_SIZE);
 
+  if (state.activeTab === "Rig Roast") {
+    const reportMount = document.getElementById("roast-report-mount");
+    if (reportMount) reportMount.innerHTML = renderRoastReport();
+  }
+
   const resultsHead = document.querySelector(".results-head");
   if (resultsHead) {
     resultsHead.innerHTML = `
       <div class="results-row">
         <div>
           <p class="eyebrow">${escapeHtml(state.activeTab)}</p>
-          <h2>Matched Shortlist</h2>
+          <h2>${state.activeTab === "Rig Roast" ? "Suggested Replacements in Budget" : "Matched Shortlist"}</h2>
         </div>
-        <p class="result-meta">${matches.length} matches - page ${state.page} of ${totalPages}</p>
+        <p class="result-meta">${matches.length} matches · page ${state.page} of ${totalPages}</p>
       </div>
     `;
   }
@@ -885,9 +1028,9 @@ function updateResultsOnly() {
   if (grid) {
     grid.innerHTML = visible.length > 0 
       ? visible.map(renderCard).join("") 
-      : `<div class="glass" style="grid-column: 1 / -1; padding: 40px; text-align: center; border-radius: 24px;">
+      : `<div class="empty-state">
           <h3>No matching devices found in budget.</h3>
-          <p style="color: var(--muted); margin-top: 8px;">Adjust your budget ceiling or expand directives.</p>
+          <p>Adjust your budget ceiling or broaden your search terms.</p>
         </div>`;
   }
 
@@ -949,7 +1092,9 @@ function setState(patch) {
     if (
       patch.branch !== undefined || 
       patch.purpose !== undefined || 
-      patch.roast !== undefined
+      patch.roast !== undefined ||
+      patch.roastReport !== undefined ||
+      patch.roastTone !== undefined
     ) {
       const panel = document.querySelector(".panel");
       if (panel) panel.innerHTML = renderPanel();
@@ -958,23 +1103,26 @@ function setState(patch) {
   }
 }
 
-// ORIGINAL RIGSWIPE NAV BAR
+// Clean Navigation Bar with custom TechSwipe logo & brightness switcher
 function renderNav() {
   return `
-    <nav class="glass nav">
-      <div class="brand" data-action="home" style="cursor: pointer;">
-        <div class="brand-mark">TS</div>
-        <div>
+    <nav class="nav">
+      <div class="brand" data-action="home" role="button" tabindex="0" aria-label="TechSwipe home">
+        ${renderBrandLogo("brand-logo-svg")}
+        <div class="brand-wordmark">
           <h1>TechSwipe</h1>
-          <div class="accent-line"></div>
+          <span class="brand-tagline">Hardware Matchmaker</span>
         </div>
       </div>
-      <div class="tabs">
-        ${TABS.map((tab) => `<button class="tab ${state.activeTab === tab ? "active" : ""}" data-tab="${escapeHtml(tab)}">${escapeHtml(tab)}</button>`).join("")}
+      <div class="tabs" role="tablist" aria-label="Modes">
+        ${TABS.map((tab) => `<button class="tab ${state.activeTab === tab ? "active" : ""}" data-tab="${escapeHtml(tab)}" role="tab" aria-selected="${state.activeTab === tab}">${escapeHtml(tab)}</button>`).join("")}
       </div>
-      <div class="market-sync-pill" data-action="force-sync" title="Automated 15-day catalog cycle">
-        <span class="sync-pulse"></span>
-        <span>${getSyncStatusText()}</span>
+      <div class="nav-right">
+        ${renderThemeSwitcher()}
+        <button type="button" class="market-sync-pill" data-action="force-sync" title="Automated 15-day catalog sync — click to check now">
+          <span class="sync-pulse"></span>
+          <span>${getSyncStatusText()}</span>
+        </button>
       </div>
     </nav>
   `;
@@ -986,7 +1134,6 @@ function renderCategoryPills() {
       <div class="category-bar" role="tablist" aria-label="Electronics Categories">
         ${CATEGORIES.map(cat => `
           <button class="cat-pill ${state.activeCategory === cat ? "active" : ""}" data-category="${escapeHtml(cat)}" role="tab" aria-selected="${state.activeCategory === cat}">
-            <span class="cat-icon">${CATEGORY_ICONS[cat] || "📦"}</span>
             <span>${escapeHtml(cat)}</span>
           </button>
         `).join("")}
@@ -999,8 +1146,9 @@ function renderSplash() {
   return `
     <section class="splash-screen" id="splash-screen">
       <div class="splash-container">
-        <h1 class="splash-logo-text">TECHSWIPE</h1>
-        <p class="splash-sub-text">AI Hardware Matchmaker</p>
+        ${renderBrandLogo("splash-logo-svg")}
+        <h1 class="splash-logo-text">TechSwipe</h1>
+        <p class="splash-sub-text">Honest Hardware Matchmaker</p>
       </div>
     </section>
   `;
@@ -1042,26 +1190,24 @@ function renderMatcherPanel() {
 
   return `
     <form class="form" id="matcher-form">
-      ${panelTitle("AI Vibe Matcher", "Describe setup targets, neural weights, and visual space alignment parameters.")}
+      ${panelTitle("Vibe Matcher", "Describe how you actually use your device — coding, travel, battery, gaming, or display quality.")}
       
       <label>
-        Contextual Directives
-        <textarea id="query" rows="3" placeholder="e.g. lightweight machine, metal finish, deep trackpad">${escapeHtml(state.query)}</textarea>
+        What are you looking for?
+        <textarea id="query" rows="3" placeholder="e.g. lightweight laptop, crisp screen, all-day battery, 16GB RAM">${escapeHtml(state.query)}</textarea>
       </label>
 
-      <!-- Platform Controls Header: Operating System -->
       <label>Operating System</label>
       <div class="vibe-chip-group" role="tablist" aria-label="Operating System Filter">
         ${ecosystems.map(e => `
           <button type="button" class="vibe-toggle-chip ${state.phoneSync === e.id ? "active" : ""}" data-vibe-type="phoneSync" data-vibe-value="${escapeHtml(e.id)}" role="tab" aria-selected="${state.phoneSync === e.id}">
-            <span style="font-size: 0.82rem;">${e.icon}</span>
             <span>${escapeHtml(e.label)}</span>
           </button>
         `).join("")}
       </div>
 
       ${budgetControl()}
-      <button class="primary-btn" style="margin-top:0.5rem;">Neural Scan</button>
+      <button class="primary-btn">Find Best Matches</button>
     </form>
   `;
 }
@@ -1081,69 +1227,371 @@ function renderBranchPanel() {
         <select id="purpose">${Object.keys(purposeProfiles).map((item) => `<option ${item === state.purpose ? "selected" : ""}>${item}</option>`).join("")}</select>
       </label>
       ${budgetControl()}
-      <div class="note" style="margin-top: 0.5rem; font-family: monospace; font-size: 0.75rem; color: #a78bfa;">
-        <b>Target Branch Tools:</b> ${profile.software.join(", ")} <br>
-        <b>Validation Guardrails:</b> ${profile.hardwareRequirements.join(" | ")}
+      <div class="note">
+        <b>Core Tools:</b> ${profile.software.join(", ")}<br>
+        <b>Baseline Specs:</b> ${profile.hardwareRequirements.join(" · ")}
       </div>
     </div>
   `;
 }
 
-// 3. ORIGINAL RIG ROAST PANEL
+// 3. IMPROVISED RIG ROAST PANEL & HARDWARE AUTOPSY ENGINE
 function renderRoastPanel() {
+  const tones = [
+    { id: "gentle", label: "Gentle" },
+    { id: "brutal", label: "Brutal" },
+    { id: "engineer", label: "Engineer" }
+  ];
   return `
     <form class="form" id="roast-form">
-      ${panelTitle("Rig Roast 🔥", "Drop your old computer specifications to get a brutal upgrade review.")}
-      <textarea id="roast-input" rows="7" placeholder="e.g. 8GB RAM, i3, broken trackpad, loud fans">${escapeHtml(state.roastInput)}</textarea>
-      <button class="primary-btn">Roast It</button>
-      ${state.roast ? `
-        <div class="roast-terminal-card roast-output">
-          <div class="roast-header">🔥 DIAGNOSTIC VERDICT</div>
-          <p class="roast-body">${escapeHtml(state.roast)}</p>
+      ${panelTitle("Rig Roast", "Paste your current specs for an honest hardware autopsy, survival score, and upgrade roadmap.")}
+
+      <div>
+        <label style="margin-bottom: 6px;">Quick examples</label>
+        <div class="roast-presets">
+          ${ROAST_PRESETS.map((p) => `
+            <button type="button" class="roast-preset-chip" data-roast-preset="${p.id}">${escapeHtml(p.label)}</button>
+          `).join("")}
         </div>
-      ` : ""}
+      </div>
+
+      <label>
+        Your current specs
+        <textarea id="roast-input" rows="5" placeholder="e.g. 8GB DDR4 RAM, i5-8250U, 256GB HDD, loud fan, cracked hinge">${escapeHtml(state.roastInput)}</textarea>
+      </label>
+
+      <div>
+        <label style="margin-bottom: 6px;">Roast tone</label>
+        <div class="tone-segment" role="radiogroup" aria-label="Roast tone">
+          ${tones.map((t) => `
+            <button type="button" class="tone-btn ${state.roastTone === t.id ? "active" : ""}" data-roast-tone="${t.id}" role="radio" aria-checked="${state.roastTone === t.id}">${t.label}</button>
+          `).join("")}
+        </div>
+      </div>
+
+      ${budgetControl()}
+
+      <button class="primary-btn roast-submit-btn">Run Rig Roast</button>
     </form>
   `;
 }
 
-// ORIGINAL RIG ROAST ALGORITHM
-function buildRoast(input) {
-  const text = normalize(input);
-  
-  const ramRoasts = [
-    "That RAM layout is barely holding your active baseline background elements alive.",
-    "8GB RAM? Your memory metrics look ready to drop into a system paging file cycle.",
-    "An execution sandbox footprint like that is begging for memory leaks."
-  ];
-  const storageRoasts = [
-    "Running a spinning mechanical sector drive in this decade belongs in a legacy museum archive.",
-    "A slow storage controller pool means your data lines move like dial-up packets.",
-    "Your disk controllers are throttling everything. Get ready for buffer queues."
-  ];
-  const cpuRoasts = [
-    "That processor architecture processes data vectors at the speed of bureaucracy.",
-    "Your processing core density is screaming out for a thread scheduler update.",
-    "Silicon limits encountered. That logic block can barely calculate code loops."
-  ];
+function analyzeRig(input, tone = "brutal") {
+  const raw = String(input || "").trim();
+  const text = normalize(raw);
 
-  const randomPick = (arr) => arr[Math.floor(Math.random() * arr.length)];
-  const burns = [];
+  // Parse RAM
+  const ramMatches = [...raw.matchAll(/\b(\d{1,3})\s*gb\s*(ddr[345]|lpddr\d\w*)?\s*(ram|memory)?\b/gi)];
+  let ramGb = null;
+  let ramType = "";
+  for (const m of ramMatches) {
+    const val = parseInt(m[1], 10);
+    if (val <= 128 && (m[2] || m[3] || [2, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128].includes(val))) {
+      // Avoid confusing 128GB SSD with RAM
+      const after = raw.slice(m.index, m.index + 24).toLowerCase();
+      if (/ssd|hdd|emmc|nvme|storage/.test(after) && !m[3]) continue;
+      if (ramGb === null || val > ramGb) {
+        ramGb = val;
+        if (m[2]) ramType = m[2].toUpperCase();
+      }
+    }
+  }
 
-  if (/\b(4|8)\s*gb\b/i.test(text)) burns.push(randomPick(ramRoasts));
-  if (/\bhdd\b|\b256\s*gb\b/i.test(text)) burns.push(randomPick(storageRoasts));
-  if (/\b(i3|celeron|pentium)\b/i.test(text)) burns.push(randomPick(cpuRoasts));
-  if (/\b(heat|jet|fan|fans|loud)\b/i.test(text)) burns.push("The chassis thermals emulate a turbine block but performance metrics remain stagnant.");
-  
-  if (!burns.length) burns.push("Chassis density is baseline structural config, but lacking top-tier performance cache pools entirely.");
+  let ramStatus = "passable";
+  let ramScore = 14;
+  let ramDetected = ramGb ? `${ramGb}GB${ramType ? " " + ramType : ""}` : "Unspecified";
+  let ramNote = "Add your RAM size (e.g. 8GB or 16GB) for a sharper diagnosis.";
+  if (ramGb !== null) {
+    if (ramGb <= 4) {
+      ramStatus = "critical"; ramScore = 3;
+      ramNote = "Even a handful of modern browser tabs will spill straight into disk swap.";
+    } else if (ramGb <= 8) {
+      ramStatus = "aging"; ramScore = 10;
+      ramNote = "Tight for multitasking, IDEs, or modern games. 16GB is today's comfort floor.";
+    } else if (ramGb <= 12) {
+      ramStatus = "passable"; ramScore = 15;
+      ramNote = "Workable for daily study and web work, though heavy tools will feel cramped.";
+    } else if (ramGb === 16) {
+      ramStatus = "solid"; ramScore = 21;
+      ramNote = "Sweet spot for everyday engineering, creative work, and 1080p/1440p gaming.";
+    } else {
+      ramStatus = "solid"; ramScore = 25;
+      ramNote = "Plenty of headroom for VMs, local LLMs, large timelines, and heavy multitasking.";
+    }
+  }
 
-  return `${burns.join(" ")} Advice: ${recommendUpgrade(text)}.`;
+  // Parse Storage
+  const hasHdd = /\bhdd\b|hard\s*drive|spinning|5400\s*rpm|7200\s*rpm/.test(text);
+  const hasEmmc = /\bemmc\b/.test(text);
+  const hasNvme = /\bnvme\b|pcie\s*[345]/.test(text);
+  const hasSsd = /\bssd\b|sata/.test(text);
+  const capMatch = raw.match(/\b(128|256|512|1000)\s*gb\s*(ssd|hdd|nvme|emmc)|\b([124])\s*tb\b/i);
+  const capLabel = capMatch ? capMatch[0].replace(/\s+/g, " ").toUpperCase() : "";
+
+  let storageStatus = "passable";
+  let storageScore = 12;
+  let storageDetected = capLabel || (hasNvme ? "NVMe SSD" : hasSsd ? "SATA SSD" : hasHdd ? "Mechanical HDD" : hasEmmc ? "eMMC Flash" : "Unspecified");
+  let storageNote = "Mention HDD, SATA SSD, or NVMe so we can check load-time bottlenecks.";
+  if (hasHdd) {
+    storageStatus = "critical"; storageScore = 3;
+    storageNote = "Spinning platters are the single biggest reason a PC feels sluggish to boot and open apps.";
+  } else if (hasEmmc) {
+    storageStatus = "critical"; storageScore = 4;
+    storageNote = "Budget eMMC flash wears quickly and stalls during OS updates and multitasking.";
+  } else if (hasNvme) {
+    storageStatus = "solid"; storageScore = 22;
+    storageNote = "Fast PCIe storage keeps boots, compiles, and asset streaming snappy.";
+  } else if (hasSsd) {
+    storageStatus = /\b(128|256)\s*gb\b/.test(text) ? "aging" : "solid";
+    storageScore = /\b(128|256)\s*gb\b/.test(text) ? 14 : 18;
+    storageNote = /\b(128|256)\s*gb\b/.test(text)
+      ? "Solid responsiveness, though 128–256GB fills up fast with SDKs and modern apps."
+      : "Reliable solid-state speed for everyday responsiveness.";
+  }
+
+  // Parse CPU
+  const intelGenMatch = raw.match(/\bi([3579])[\s-]?(\d{4,5})([a-z]{0,2})\b/i);
+  const cpuDetected = intelGenMatch
+    ? `Core i${intelGenMatch[1]}-${intelGenMatch[2]}${intelGenMatch[3].toUpperCase()}`
+    : (raw.match(/\b(core\s*ultra\s*[579]|core\s*2\s*duo|celeron\s*\w*|pentium\s*\w*|ryzen\s*[3579]\s*\d{0,4}\w*|apple\s*m[1-4](?:\s*(?:pro|max))?|\bm[1-4](?:\s*(?:pro|max))?\b|i[3579])\b/i)?.[0] || "Unspecified");
+
+  let cpuStatus = "passable";
+  let cpuScore = 13;
+  let cpuNote = "Include your CPU model (e.g. i5-8250U, Ryzen 5 5600, M2) for generation accuracy.";
+  if (/\b(core\s*2|celeron|pentium|athlon)\b/.test(text)) {
+    cpuStatus = "critical"; cpuScore = 4;
+    cpuNote = "Low-power entry silicon built for basic documents — struggles under modern web bloat.";
+  } else if (/\bm[234]\b|\bcore\s*ultra\s*[79]\b|\bi9\b|\bryzen\s*9\b/.test(text)) {
+    cpuStatus = "solid"; cpuScore = 24;
+    cpuNote = "Current high-throughput processor with strong single- and multi-core headroom.";
+  } else if (/\bm1\b|\bcore\s*ultra\s*5\b|\bryzen\s*[57]\s*[56789]\d{3}\b/.test(text)) {
+    cpuStatus = "solid"; cpuScore = 21;
+    cpuNote = "Still very capable for coding, productivity, and modern workloads.";
+  } else if (intelGenMatch) {
+    const gen = intelGenMatch[2].length === 5 ? parseInt(intelGenMatch[2].slice(0, 2), 10) : parseInt(intelGenMatch[2].slice(0, 1), 10);
+    const tier = parseInt(intelGenMatch[1], 10);
+    if (gen <= 7 || (tier === 3 && gen <= 10)) {
+      cpuStatus = "critical"; cpuScore = 7;
+      cpuNote = `Older ${gen}th-gen silicon with limited core counts and aging efficiency.`;
+    } else if (gen <= 10) {
+      cpuStatus = "aging"; cpuScore = 14;
+      cpuNote = `Respectable ${gen}th-gen chip, though newer chips deliver far better efficiency per watt.`;
+    } else {
+      cpuStatus = "solid"; cpuScore = 21;
+      cpuNote = `Modern ${gen}th-gen Intel processor with strong multi-threaded performance.`;
+    }
+  } else if (/\bi3\b/.test(text)) {
+    cpuStatus = "aging"; cpuScore = 9;
+    cpuNote = "Entry dual/quad-core tier — fine for docs, slower for compiling and heavy multitasking.";
+  } else if (/\bi7\b|\bi5\b|\bryzen\s*[57]\b/.test(text)) {
+    cpuStatus = "passable"; cpuScore = 15;
+    cpuNote = "Mid-to-high tier family. Add the exact generation number for tighter accuracy.";
+  }
+
+  // Parse GPU
+  const gpuMatch = raw.match(/\b(rtx\s*[2345]0\d{2}(?:\s*ti|\s*super)?|gtx\s*(?:9|10|16)\d{2}(?:\s*ti)?|rx\s*(?:5[789]0|[567]\d{3})(?:\s*xt|\s*xtx)?|intel\s*(?:uhd|hd|iris(?:\s*xe)?)(?:\s*\d{3})?|mx\d{3}|integrated(?:\s*graphics)?)\b/i);
+  let gpuStatus = "passable";
+  let gpuScore = 12;
+  let gpuDetected = gpuMatch ? gpuMatch[0].replace(/\s+/g, " ") : "Integrated / Unlisted";
+  let gpuNote = "Fine for office apps and streaming; dedicated GPUs matter for 3D CAD, ML, and gaming.";
+  if (/\brtx\s*[45]0\d{2}\b|\brx\s*7[789]00\b/.test(text)) {
+    gpuStatus = "solid"; gpuScore = 22;
+    gpuNote = "Modern hardware-accelerated graphics ready for ray tracing, 3D rendering, and AI workloads.";
+  } else if (/\brtx\s*[23]0\d{2}\b|\brx\s*6[6789]00\b/.test(text)) {
+    gpuStatus = "solid"; gpuScore = 18;
+    gpuNote = "Capable discrete GPU that still handles 1080p/1440p gaming and CUDA/CAD work well.";
+  } else if (/\bgtx\s*16\d{2}\b|\bgtx\s*10[678]0\b/.test(text)) {
+    gpuStatus = "aging"; gpuScore = 11;
+    gpuNote = "Showing its age in newer ray-traced titles, though still decent for esports at 1080p.";
+  } else if (/\bgtx\s*(?:9\d{2}|1050)\b|\bmx\d{3}\b/.test(text)) {
+    gpuStatus = "critical"; gpuScore = 5;
+    gpuNote = "Tight VRAM and older architecture struggle with modern games, 3D engines, and local AI.";
+  } else if (/\b(uhd|hd\s*\d{3}|integrated)\b/.test(text)) {
+    gpuStatus = "aging"; gpuScore = 8;
+    gpuNote = "Built-in graphics are great for battery life and video, but weak for 3D or AAA gaming.";
+  }
+
+  // Parse Physical / Thermal Wear
+  const wearIssues = [];
+  if (/\b(jet|turbine|loud|fan|fans|roar)\b/.test(text)) wearIssues.push("noisy cooling fans");
+  if (/\b(hot|heat|overheat|throttl|burn|warm)\b/.test(text)) wearIssues.push("thermal throttling");
+  if (/\b(crack|cracked|hinge|broken|dent|flicker|dead\s*pixel)\b/.test(text)) wearIssues.push("chassis/display damage");
+  if (/\b(battery|drain|1hr|2hr|charger|plugged)\b/.test(text)) wearIssues.push("worn battery");
+  if (/\b(slow|lag|freeze|stutter|crawl)\b/.test(text)) wearIssues.push("noticeable lag");
+
+  let thermalStatus = wearIssues.length === 0 ? "solid" : wearIssues.length === 1 ? "aging" : "critical";
+  let thermalScore = Math.max(0, 12 - wearIssues.length * 4);
+  let thermalDetected = wearIssues.length ? wearIssues.join(", ") : "No wear reported";
+  let thermalNote = wearIssues.length
+    ? "Dusty fans, dried thermal paste, or a tired battery quietly rob performance and portability."
+    : "Healthy thermals and chassis mean you can keep squeezing real mileage out of this rig.";
+
+  // Total deterministic survival score (0 - 100)
+  const rawTotal = ramScore + storageScore + cpuScore + gpuScore + thermalScore;
+  const score = Math.max(8, Math.min(98, Math.round((rawTotal / 105) * 100)));
+
+  let tierClass = "aging";
+  let tierLabel = "Aging Daily Driver";
+  let verdictTitle = "Still breathing, barely keeping pace";
+  if (score <= 34) {
+    tierClass = "critical";
+    tierLabel = "Overdue for Retirement";
+    verdictTitle = wearIssues.includes("noisy cooling fans") ? "Desk fan disguised as a computer" : "Living on borrowed clock cycles";
+  } else if (score <= 55) {
+    tierClass = "aging";
+    tierLabel = "Bottleneck Territory";
+    verdictTitle = hasHdd ? "Held hostage by a spinning drive" : "One Chrome update away from surrender";
+  } else if (score <= 74) {
+    tierClass = "aging";
+    tierLabel = "Workable Veteran";
+    verdictTitle = "Not glamorous, still gets the job done";
+  } else {
+    tierClass = "solid";
+    tierLabel = "Healthy Hardware";
+    verdictTitle = "Honestly? You're doing fine.";
+  }
+
+  // Tone-tailored monologue
+  const brutalLines = [];
+  const gentleLines = [];
+  const engineerLines = [];
+
+  if (ramStatus === "critical" || ramStatus === "aging") {
+    brutalLines.push(`${ramDetected} of RAM means your operating system is juggling tabs like a stressed street performer dropping plates.`);
+    gentleLines.push(`With ${ramDetected} of memory, modern apps naturally run tight — upgrading to 16GB will feel immediately calmer.`);
+    engineerLines.push(`Memory ceiling (${ramDetected}) pushes active working sets to pagefile swap, increasing context-switch latency.`);
+  }
+  if (storageStatus === "critical") {
+    brutalLines.push(`A ${storageDetected} in 2026 isn't storage — it's a patience test disguised as a filesystem.`);
+    gentleLines.push(`Your ${storageDetected} is the main reason boot and launch times feel slower than they should.`);
+    engineerLines.push(`Random 4K read/write IOPS on ${storageDetected} severely bottlenecks OS paging, app startup, and asset streaming.`);
+  }
+  if (cpuStatus === "critical") {
+    brutalLines.push(`That ${cpuDetected} has earned its pension. Asking it to chew through modern code builds is borderline rude.`);
+    gentleLines.push(`Your ${cpuDetected} has served you well, though newer multi-core chips run noticeably faster and cooler.`);
+    engineerLines.push(`IPC and thread count on ${cpuDetected} limit parallel compilation, virtualization, and modern JS/browser engines.`);
+  }
+  if (gpuStatus === "critical") {
+    brutalLines.push(`With ${gpuDetected}, new releases aren't running — they're presenting a flipbook.`);
+    gentleLines.push(`For older games and everyday media ${gpuDetected} is fine, but newer 3D software will ask for more VRAM.`);
+    engineerLines.push(`${gpuDetected} lacks current shader/RT features and sufficient VRAM bandwidth for modern 3D or CUDA pipelines.`);
+  }
+  if (wearIssues.length >= 2) {
+    brutalLines.push(`Plus ${wearIssues.join(" and ")} — at this point it doubles as a white-noise machine and space heater.`);
+    gentleLines.push(`It also looks like ${wearIssues.join(" and ")} are wearing down day-to-day comfort.`);
+    engineerLines.push(`Reported mechanical/thermal degradation (${wearIssues.join(", ")}) reduces sustained boost clocks and reliability.`);
+  }
+
+  if (!brutalLines.length) {
+    brutalLines.push(`No glaring disasters here — hate to disappoint you, but this setup is actually respectable. Spend your money on a better monitor or desk chair instead.`);
+    gentleLines.push(`Your rig is balanced and healthy! Routine cleaning and keeping storage free will keep it humming smoothly.`);
+    engineerLines.push(`No primary I/O, memory, or compute bottleneck detected from the provided spec string. Keep thermals and firmware updated.`);
+  }
+
+  const monologue = tone === "gentle"
+    ? gentleLines.join(" ")
+    : tone === "engineer"
+      ? engineerLines.join(" ")
+      : brutalLines.join(" ");
+
+  // Ranked upgrade plan
+  const upgrades = [];
+  if (storageStatus === "critical") upgrades.push({ title: "Swap to an NVMe or SATA SSD first", detail: "Single cheapest, highest-impact speed jump — cuts boot and app load times drastically." });
+  if (ramStatus === "critical" || ramStatus === "aging") upgrades.push({ title: "Step up to 16GB dual-channel RAM", detail: "Stops constant paging and lets browsers, IDEs, and background apps breathe." });
+  if (wearIssues.some((w) => w.includes("fan") || w.includes("thermal"))) upgrades.push({ title: "Clean vents & repaste CPU/GPU", detail: "A 30-minute maintenance session can recover sustained clock speeds and drop fan noise." });
+  if (cpuStatus === "critical" || gpuStatus === "critical") upgrades.push({ title: "Consider a modern platform upgrade", detail: "When CPU/GPU and chassis wear stack up, moving to a current laptop or desktop beats piecemeal fixes." });
+  if (wearIssues.some((w) => w.includes("battery") || w.includes("damage"))) upgrades.push({ title: "Evaluate repair cost vs. replacement", detail: "If a screen, hinge, or battery repair exceeds ~30% of device value, replace instead." });
+  if (!upgrades.length) upgrades.push({ title: "Hold off on replacing core hardware", detail: "Focus upgrades on peripherals — calibrated monitor, ergonomic input, or fast external backup." });
+
+  return {
+    score,
+    tone,
+    tierClass,
+    tierLabel,
+    verdictTitle,
+    monologue,
+    summaryText: `TechSwipe Rig Roast (${score}/100 — ${tierLabel})\n"${verdictTitle}"\n\n${monologue}\n\nTop priority: ${upgrades[0].title}`,
+    components: [
+      { name: "CPU", detected: cpuDetected, status: cpuStatus, note: cpuNote },
+      { name: "Memory", detected: ramDetected, status: ramStatus, note: ramNote },
+      { name: "Storage", detected: storageDetected, status: storageStatus, note: storageNote },
+      { name: "Graphics", detected: gpuDetected, status: gpuStatus, note: gpuNote },
+      { name: "Thermals & Build", detected: thermalDetected, status: thermalStatus, note: thermalNote }
+    ],
+    upgrades: upgrades.slice(0, 3)
+  };
 }
 
-function recommendUpgrade(text) {
-  if (text.includes("gaming") || text.includes("fps")) return "Aim for an RTX 40/50-series graphics module, 32GB RAM, and 144Hz+ high-refresh display";
-  if (text.includes("code") || text.includes("coding")) return "Adopt 16GB dual-channel memory, SSD storage, and balanced thermal limits";
-  if (text.includes("design") || text.includes("edit")) return "Choose color-certified hardware (OLED or IPS), high memory headroom, and discrete graphics";
-  return "Modernize with 16GB RAM, fast PCIe NVMe storage, and high-efficiency CPU structures";
+function buildRoast(input) {
+  const report = analyzeRig(input, state.roastTone);
+  return `${report.monologue} Advice: ${report.upgrades[0].title}.`;
+}
+
+function renderRoastReport() {
+  const report = state.roastReport || analyzeRig(state.roastInput, state.roastTone);
+  const ringColor = report.score >= 70 ? "var(--ok)" : report.score >= 45 ? "var(--amber)" : "var(--rust)";
+  const statusLabel = { critical: "Critical", aging: "Aging", passable: "Passable", solid: "Solid" };
+
+  return `
+    <article class="roast-report" id="roast-report-card">
+      <div class="roast-report-top">
+        <div class="roast-verdict-meta">
+          <span class="roast-tier-pill ${report.tierClass}">${escapeHtml(report.tierLabel)}</span>
+          <h2 class="roast-report-title">${escapeHtml(report.verdictTitle)}</h2>
+          <p class="roast-report-subtitle">Tone: <b style="text-transform:capitalize;">${escapeHtml(report.tone)}</b> · Deterministic spec autopsy</p>
+        </div>
+        <div class="roast-score-ring" style="--ring-pct:${report.score}; --ring-color:${ringColor};" aria-label="Hardware survival score ${report.score} out of 100">
+          <div class="roast-score-inner">
+            <span class="roast-score-num">${report.score}</span>
+            <span class="roast-score-lbl">/ 100</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="roast-monologue-wrap">
+        <div class="section-mini-head">
+          <h3>The Verdict</h3>
+          <button type="button" class="secondary-btn" id="copy-roast-btn" style="padding:5px 10px; font-size:0.76rem;">Copy Roast</button>
+        </div>
+        <blockquote class="roast-monologue">${escapeHtml(report.monologue)}</blockquote>
+      </div>
+
+      <div class="roast-autopsy-section">
+        <div class="section-mini-head">
+          <h3>Component Breakdown</h3>
+        </div>
+        <div class="roast-component-grid">
+          ${report.components.map((c) => `
+            <div class="roast-comp-card">
+              <div class="roast-comp-top">
+                <span class="roast-comp-name">${escapeHtml(c.name)}</span>
+                <span class="status-badge ${c.status}">${statusLabel[c.status] || c.status}</span>
+              </div>
+              <div class="roast-comp-detected">${escapeHtml(c.detected)}</div>
+              <p class="roast-comp-note">${escapeHtml(c.note)}</p>
+            </div>
+          `).join("")}
+        </div>
+      </div>
+
+      <div class="roast-plan-section">
+        <div class="section-mini-head">
+          <h3>Highest-Impact Upgrade Path</h3>
+        </div>
+        <ol class="roast-plan-list">
+          ${report.upgrades.map((u, idx) => `
+            <li class="roast-plan-item">
+              <span class="roast-plan-num">${idx + 1}</span>
+              <div>
+                <strong>${escapeHtml(u.title)}</strong>
+                <span>${escapeHtml(u.detail)}</span>
+              </div>
+            </li>
+          `).join("")}
+        </ol>
+      </div>
+    </article>
+  `;
 }
 
 // ORIGINAL CARD RENDERING
@@ -1256,9 +1704,9 @@ function showScan() {
       <div class="scan-grid"></div>
       <div class="scan-copy">
         <div>
-          <p class="eyebrow">Spectrometer Sweep</p>
-          <h2>Scanning Catalog</h2>
-          <p class="hint">Parsing optimal spec synergy, weights, and cooling requirements...</p>
+          <p class="eyebrow">Catalog Match</p>
+          <h2>Ranking Hardware</h2>
+          <p class="hint">Comparing performance, portability, efficiency, and value within your budget...</p>
         </div>
       </div>
     </div>
@@ -1358,6 +1806,7 @@ function renderSwipeCard(laptop) {
         <!-- FRONT CARD DISPLAY LAYER -->
         <div class="tinder-card-front">
           <div class="photo-placeholder tinder-photo-box" style="cursor: pointer;">
+            <span class="flip-hint-tag">Click to inspect specs</span>
             <div class="laptop-shell">
               <div class="laptop-screen"></div>
               <div class="laptop-base"></div>
@@ -1826,11 +2275,13 @@ function render() {
 
   if (state.activeTab === "Match Mode") {
     renderMatchMode();
+    if (state.showThemePrompt) root.insertAdjacentHTML("beforeend", renderThemePromptModal());
     return;
   }
 
   if (state.activeTab === "GTA 6 Mode") {
     renderGta6Mode();
+    if (state.showThemePrompt) root.insertAdjacentHTML("beforeend", renderThemePromptModal());
     return;
   }
 
@@ -1847,20 +2298,21 @@ function render() {
       <section class="layout">
         <aside class="glass panel">${renderPanel()}</aside>
         <section class="results">
+          ${state.activeTab === "Rig Roast" ? `<div id="roast-report-mount">${renderRoastReport()}</div>` : ""}
           <header class="glass results-head">
             <div class="results-row">
               <div>
                 <p class="eyebrow">${escapeHtml(state.activeTab)}</p>
-                <h2>Matched Shortlist</h2>
+                <h2>${state.activeTab === "Rig Roast" ? "Suggested Replacements in Budget" : "Matched Shortlist"}</h2>
               </div>
-              <p class="result-meta">${matches.length} matches - page ${state.page} of ${totalPages}</p>
+              <p class="result-meta">${matches.length} matches · page ${state.page} of ${totalPages}</p>
             </div>
           </header>
           <div class="grid">${visible.length > 0
             ? visible.map(renderCard).join("")
-            : `<div class="glass" style="grid-column: 1 / -1; padding: 40px; text-align: center; border-radius: 24px;">
+            : `<div class="empty-state">
                 <h3>No matching devices found in budget.</h3>
-                <p style="color: var(--muted); margin-top: 8px;">Adjust your budget ceiling or expand directives.</p>
+                <p>Adjust your budget ceiling or broaden your search terms.</p>
               </div>`}</div>
           <div class="pagination">
             <button class="page-btn" data-page="prev" ${state.page === 1 ? "disabled" : ""}>Prev</button>
@@ -1870,6 +2322,7 @@ function render() {
         </section>
       </section>
     </main>
+    ${renderThemePromptModal()}
   `;
 }
 
@@ -1970,6 +2423,64 @@ function initGlobalEvents() {
       return;
     }
 
+    const themePrefBtn = event.target.closest("[data-theme-pref]");
+    if (themePrefBtn) {
+      applyTheme(themePrefBtn.dataset.themePref, true);
+      return;
+    }
+
+    const themeChoiceBtn = event.target.closest("[data-theme-choice]");
+    if (themeChoiceBtn) {
+      const next = themeChoiceBtn.dataset.themeChoice;
+      state.pendingThemePref = next;
+      applyTheme(next, false);
+      document.querySelectorAll(".theme-choice").forEach((el) => {
+        const selected = el.dataset.themeChoice === next;
+        el.classList.toggle("selected", selected);
+        el.setAttribute("aria-checked", selected ? "true" : "false");
+      });
+      return;
+    }
+
+    if (event.target.closest("#theme-confirm-btn")) {
+      applyTheme(state.pendingThemePref || state.themePref, true);
+      state.showThemePrompt = false;
+      const overlay = document.getElementById("theme-prompt-overlay");
+      if (overlay) overlay.remove();
+      return;
+    }
+
+    const roastPresetBtn = event.target.closest("[data-roast-preset]");
+    if (roastPresetBtn) {
+      const preset = ROAST_PRESETS.find((p) => p.id === roastPresetBtn.dataset.roastPreset);
+      if (preset) {
+        state.roastInput = preset.specs;
+        state.roastReport = analyzeRig(preset.specs, state.roastTone);
+        setState({ roast: state.roastReport.monologue, roastReport: state.roastReport });
+      }
+      return;
+    }
+
+    const toneBtn = event.target.closest("[data-roast-tone]");
+    if (toneBtn) {
+      state.roastTone = toneBtn.dataset.roastTone;
+      state.roastReport = analyzeRig(state.roastInput, state.roastTone);
+      setState({ roastTone: state.roastTone, roastReport: state.roastReport });
+      return;
+    }
+
+    if (event.target.closest("#copy-roast-btn")) {
+      const report = state.roastReport || analyzeRig(state.roastInput, state.roastTone);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(report.summaryText)
+          .then(() => showSyncToast("Rig roast summary copied to clipboard."))
+          .catch(() => showSyncToast("Could not access clipboard — select text manually."));
+      } else {
+        showSyncToast("Clipboard unavailable — select text to copy.");
+      }
+      return;
+    }
+
     const presetBtn = event.target.closest(".gta6-preset-pill");
     if (presetBtn) {
       const presetId = presetBtn.dataset.presetId;
@@ -2064,7 +2575,8 @@ function initGlobalEvents() {
       event.preventDefault();
       const inputEl = document.getElementById("roast-input");
       if (inputEl) state.roastInput = inputEl.value;
-      setState({ roast: buildRoast(state.roastInput) });
+      const report = analyzeRig(state.roastInput, state.roastTone);
+      setState({ roast: report.monologue, roastReport: report });
     } else if (target.id === "gta6-form") {
       event.preventDefault();
       const cpuEl = document.getElementById("gta6-cpu");
@@ -2086,8 +2598,18 @@ function initGlobalEvents() {
 
 if (!window.__techswipeEventsInitialized) {
   initGlobalEvents();
+  if (window.matchMedia) {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    if (mq && mq.addEventListener) {
+      mq.addEventListener("change", () => {
+        if (state.themePref === "system") applyTheme("system", false);
+      });
+    }
+  }
   window.__techswipeEventsInitialized = true;
 }
+
+applyTheme(state.themePref, false);
 
 // Initial Fetch from Comprehensive Catalog
 fetch("./electronicsData.json")
